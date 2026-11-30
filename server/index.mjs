@@ -3251,6 +3251,18 @@ const server = http.createServer((req, res) => {
     req.on('close', () => { clearInterval(ping); clients.delete(client); });
     return;
   }
+  // HQ only needs aggregate status; never send prompts, paths, PINs or session identifiers.
+  if (url.pathname === '/api/hq/sessions') {
+    if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }).end(); return; }
+    if (!isLoopback(req) || req.viaTunnel || req.headers['sec-fetch-site'] === 'cross-site') { res.writeHead(403).end(); return; }
+    try {
+      const counts = { work: 0, wait: 0, rest: 0 };
+      for (const s of sessions.values()) if (Object.hasOwn(counts, s.status)) counts[s.status]++;
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(JSON.stringify({ ready: true, total: counts.work + counts.wait + counts.rest, ...counts }));
+    } catch { res.writeHead(500).end(); }
+    return;
+  }
   if (url.pathname === '/api/live') {   // { seq, msgs }: the snapshot first (or when too far behind), then what came after `since`
     const at = url.searchParams.get('since'), since = at == null ? -1 : Number(at), fresh = !watching();
     polledAt = Date.now();
