@@ -2,11 +2,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { FLOORS } from '@/shared/jcssm-directory.js';
 import { createAgentStore } from '@/shared/jcssm-agent-store.js';
+import { createSessionProjection } from '@/shared/jcssm-live-sessions.js';
 
 export default function HQPage() {
   const host=useRef<HTMLDivElement>(null);
   const engine=useRef<{select:(n:number)=>void;dispose:()=>void}|null>(null);
   const [floor,setFloor]=useState(0);
+  const [live,setLive]=useState({ready:false,total:0,work:0,wait:0,rest:0});
+  const [liveEnabled,setLiveEnabled]=useState(false);
+  useEffect(()=>{
+    if(!liveEnabled)return;
+    let active=true;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const projection=createSessionProjection();
+    const controller=new AbortController();
+    let since=-1;
+    async function poll(){
+      try {
+        const response=await fetch('/api/live?since='+since,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+        if(!response.ok)throw new Error('Session feed unavailable');
+        const data=await response.json();
+        if(!Number.isSafeInteger(data.seq)||!Array.isArray(data.msgs))throw new Error('Invalid session feed');
+        if(!active)return;
+        data.msgs.forEach((m:unknown)=>projection.apply(m));
+        since=data.seq;
+        setLive(projection.snapshot());
+        timer=setTimeout(poll,250);
+      }catch{
+        if(!active)return;
+        since=-1;projection.reset();setLive(projection.snapshot());
+        timer=setTimeout(poll,5000);
+      }
+    }
+    void poll();
+    return ()=>{active=false;controller.abort();if(timer!==undefined)clearTimeout(timer);};
+  },[liveEnabled]);
   const [store]=useState(()=>createAgentStore('simulation'));
   const [agents,setAgents]=useState(()=>store.snapshot());
   const [demoAgent,setDemoAgent]=useState('codex');
@@ -32,6 +62,13 @@ export default function HQPage() {
       <h1>JCSSM AI HQ / 20F</h1><a href="/" style={{color:'#67e8f9'}}>Original live office</a>
     </header>
     <p role="status">{status}</p>
+    <section style={{border:'1px solid #475569',padding:12,marginBottom:12}}>
+      <h2>Live Office Sessions / 真實工作狀態</h2>
+      <button onClick={()=>{setLiveEnabled(!liveEnabled);setLive({ready:false,total:0,work:0,wait:0,rest:0});}}>{liveEnabled?'Disconnect live feed':'Connect read-only live feed'}</button>
+      <p role="status">{!liveEnabled?'Disconnected':live.ready?'Live upstream snapshot':'Connecting or unavailable'}</p>
+      {liveEnabled&&live.ready&&<p>Total {live.total} · Working {live.work} · Waiting {live.wait} · Resting {live.rest}</p>}
+      <p>Aggregate upstream sessions only; individual HQ agents remain unverified. No commands or approvals are sent.</p>
+    </section>
     <section style={{display:'flex',flexWrap:'wrap',gap:12}}>
       <nav aria-label="Floors" style={{flex:'1 1 230px',maxWidth:360,display:'grid',gap:4}}>
         <button onClick={()=>navigate(0)}>Tower overview</button>
