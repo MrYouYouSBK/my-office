@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FLOORS } from '../../shared/jcssm-directory.js';
+import { buildInterior } from './jcssm-interiors.js';
 
 // Standalone tower view. The existing live office renderer remains untouched.
-export function mountTower(host, onSelect = () => {}) {
+export function mountTower(host, onSelect = (_n) => {}, onEquipment = (_item) => {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x070d19);
   const camera = new THREE.PerspectiveCamera(42,1,0.1,500);
@@ -21,7 +22,7 @@ export function mountTower(host, onSelect = () => {}) {
   key.position.set(25,70,35); scene.add(key);
   scene.add(new THREE.GridHelper(100,40,0x275575,0x17263d));
   const tower = new THREE.Group(); scene.add(tower);
-  const picks=[];
+  const picks=[], equipment=[];
   const box=(w,h,d,color,x,y,z,parent,emissive=false)=>{
     const material=new THREE.MeshStandardMaterial({color,metalness:.45,roughness:.45,
       ...(emissive?{emissive:color,emissiveIntensity:.7}:{})});
@@ -36,36 +37,26 @@ export function mountTower(host, onSelect = () => {}) {
     box(.13,.1,12,f.accent,9,.23,0,g,true);
     for(const x of [-8.7,8.7])for(const z of [-5.7,5.7])box(.22,2.65,.22,0x53657a,x,1.5,z,g);
     box(17.5,2.5,.15,0x17243a,0,1.45,-5.8,g);
-    // Alternating equipment layouts; dedicated interior art is a later pass.
-    for(let i=0;i<3;i++){
-      const x=-5+i*5;
-      if(f.id==='data'||f.id==='security'){
-        box(1.6,2.1,1.4,0x1b293b,x,1.25,-3,g);
-        box(1.2,.15,.08,f.accent,x,1.9,-2.25,g,true);
-      }else{
-        box(2.5,.65,1.3,0x46566b,x,.55,-2,g);
-        box(1.5,.8,.12,f.accent,x,1.3,-2.3,g,true);
-      }
-    }
+    equipment.push(...buildInterior(THREE,g,f,box));
     return g;
   });
   const lift=box(1.7,2.3,1.7,0x789bb8,10,1.65,0,tower);
-  let selected=0, targetY=1.65,disposed=false;
+  let targetY=1.65,disposed=false;
   function select(n){
     if(!Number.isInteger(n)||n<0||n>20)return;
-    selected=n;groups.forEach(g=>{g.visible=!n||g.userData.floor<=n;});
+    groups.forEach(g=>{g.visible=!n||g.userData.floor<=n;});
     targetY=n?(n-1)*3+1.65:1.65;
     controls.target.y=n?(n-1)*3+1.5:29;
     camera.position.set(n?30:75,controls.target.y+(n?19:36),n?35:90);
-    controls.update();onSelect(n);
+    controls.update();onSelect(n);onEquipment(null);
   }
   const ray=new THREE.Raycaster(), pointer=new THREE.Vector2();
   function click(e){
     const r=renderer.domElement.getBoundingClientRect();
     pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
     ray.setFromCamera(pointer,camera);
-    const hit=ray.intersectObjects(picks.filter(m=>m.parent.visible),false)[0];
-    if(hit)select(hit.object.parent.userData.floor);
+    const hit=ray.intersectObjects([...picks,...equipment].filter(m=>m.parent.visible),false)[0];
+    if(hit){ const item=hit.object.userData.equipment; if(item){select(item.floor);onEquipment(item);}else select(hit.object.parent.userData.floor); }
   }
   let down=null;
   function start(e){down=[e.clientX,e.clientY];}
