@@ -1,11 +1,20 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { FLOORS, AGENTS } from '@/shared/jcssm-directory.js';
+import { FLOORS } from '@/shared/jcssm-directory.js';
+import { createAgentStore } from '@/shared/jcssm-agent-store.js';
 
 export default function HQPage() {
   const host=useRef<HTMLDivElement>(null);
   const engine=useRef<{select:(n:number)=>void;dispose:()=>void}|null>(null);
   const [floor,setFloor]=useState(0);
+  const [store]=useState(()=>createAgentStore('simulation'));
+  const [agents,setAgents]=useState(()=>store.snapshot());
+  const [demoAgent,setDemoAgent]=useState('codex');
+  function simulate(status:string,progress:number){
+    if(store.apply({eventId:crypto.randomUUID(),agentId:demoAgent,source:'simulation',status,timestamp:new Date().toISOString(),progress}))setAgents(store.snapshot());
+  }
+  function navigate(n:number){setFloor(n);setEquipment(null);engine.current?.select(n);}
+
   const [equipment,setEquipment]=useState<{name:string;floor:number;mode:string}|null>(null);
   const [status,setStatus]=useState('Loading 3D engine…');
   useEffect(()=>{
@@ -25,13 +34,14 @@ export default function HQPage() {
     <p role="status">{status}</p>
     <section style={{display:'flex',flexWrap:'wrap',gap:12}}>
       <nav aria-label="Floors" style={{flex:'1 1 230px',maxWidth:360,display:'grid',gap:4}}>
-        <button onClick={()=>engine.current?.select(0)}>Tower overview</button>
-        {[...FLOORS].reverse().map(f=><button key={f.id} aria-pressed={floor===f.floor} onClick={()=>engine.current?.select(f.floor)} style={{textAlign:'left',padding:8,color:'#e2e8f0',background:floor===f.floor?'#26384d':'#111c2e',border:'1px solid '+f.accent,borderRadius:4}}>{f.floor}F · {f.name} / {f.zh}</button>)}
+        <button onClick={()=>navigate(0)}>Tower overview</button>
+        {[...FLOORS].reverse().map(f=><button key={f.id} aria-pressed={floor===f.floor} onClick={()=>navigate(f.floor)} style={{textAlign:'left',padding:8,color:'#e2e8f0',background:floor===f.floor?'#26384d':'#111c2e',border:'1px solid '+f.accent,borderRadius:4}}>{f.floor}F · {f.name} / {f.zh}</button>)}
       </nav>
       <section style={{flex:'5 1 320px',minWidth:0}}>
         <div ref={host} style={{height:'min(75vh,800px)',minHeight:320,overflow:'hidden',border:'1px solid #334155'}} />
         <h2>{current?current.floor+'F · '+current.name:'Tower overview'}</h2>
-        {AGENTS.filter(a=>a.floor===floor).map(a=><p key={a.id}>{a.name} · {a.provider} · connection unverified</p>)}
+        {agents.filter(a=>!floor||a.floor===floor).map(a=><p key={a.id}>{a.name} · {a.provider} · {a.status} · {a.progress}% · simulation only</p>)}
+        <fieldset style={{border:'1px solid #475569',padding:12}}><legend>UACE Simulation / 模擬測試</legend><label>Agent <select value={demoAgent} onChange={e=>setDemoAgent(e.target.value)}>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{[['thinking',10],['working',50],['approval',75],['completed',100],['error',0],['offline',0]].map(([s,p])=><button key={s} onClick={()=>simulate(String(s),Number(p))}>{s}</button>)}</div><p>Local state only. No provider requests, commands or approvals are sent.</p></fieldset>
         <p>Drag to orbit, scroll to zoom, select a floor or click equipment to inspect. This preview does not execute agent tasks.</p>
         {equipment && <aside aria-live="polite" style={{padding:12,border:'1px solid #67e8f9',borderRadius:8}}><strong>{equipment.name}</strong><p>{equipment.floor}F · Visual equipment only / 僅視覺設備</p><button onClick={()=>setEquipment(null)}>Close</button></aside>}
       </section>
