@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FLOORS } from '@/shared/jcssm-directory.js';
 import { createAgentStore } from '@/shared/jcssm-agent-store.js';
-import { createSessionProjection } from '@/shared/jcssm-live-sessions.js';
 
 export default function HQPage() {
   const host=useRef<HTMLDivElement>(null);
@@ -14,23 +13,20 @@ export default function HQPage() {
     if(!liveEnabled)return;
     let active=true;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const projection=createSessionProjection();
     const controller=new AbortController();
-    let since=-1;
     async function poll(){
-      try {
-        const response=await fetch('/api/live?since='+since,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
-        if(!response.ok)throw new Error('Session feed unavailable');
+      try{
+        const response=await fetch('/api/hq/sessions',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+        if(!response.ok)throw new Error('HQ feed unavailable');
         const data=await response.json();
-        if(!Number.isSafeInteger(data.seq)||!Array.isArray(data.msgs))throw new Error('Invalid session feed');
+        const {total,work,wait,rest}=data;
+        if(data.ready!==true||![total,work,wait,rest].every(v=>Number.isSafeInteger(v)&&v>=0)||total!==work+wait+rest)throw new Error('Invalid aggregate');
         if(!active)return;
-        data.msgs.forEach((m:unknown)=>projection.apply(m));
-        since=data.seq;
-        setLive(projection.snapshot());
-        timer=setTimeout(poll,250);
+        setLive({ready:true,total,work,wait,rest});
+        timer=setTimeout(poll,2000);
       }catch{
         if(!active)return;
-        since=-1;projection.reset();setLive(projection.snapshot());
+        setLive({ready:false,total:0,work:0,wait:0,rest:0});
         timer=setTimeout(poll,5000);
       }
     }
