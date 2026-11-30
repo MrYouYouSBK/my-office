@@ -6,12 +6,13 @@ export default function HQPage() {
   const host=useRef<HTMLDivElement>(null);
   const engine=useRef<{select:(n:number)=>void;dispose:()=>void}|null>(null);
   const [floor,setFloor]=useState(0);
+  const [equipment,setEquipment]=useState<{name:string;floor:number;mode:string}|null>(null);
   const [status,setStatus]=useState('Loading 3D engine…');
   useEffect(()=>{
     let cancelled=false;
     import('@/office/world/jcssm-tower.js').then(({mountTower})=>{
       if(cancelled||!host.current)return;
-      engine.current=mountTower(host.current,setFloor);
+      engine.current=mountTower(host.current,setFloor,setEquipment);
       setStatus('3D preview · providers not connected');
     }).catch(()=>{if(!cancelled)setStatus('3D unavailable · check WebGL support');});
     return ()=>{cancelled=true;engine.current?.dispose();engine.current=null;};
@@ -31,7 +32,8 @@ export default function HQPage() {
         <div ref={host} style={{height:'min(75vh,800px)',minHeight:320,overflow:'hidden',border:'1px solid #334155'}} />
         <h2>{current?current.floor+'F · '+current.name:'Tower overview'}</h2>
         {AGENTS.filter(a=>a.floor===floor).map(a=><p key={a.id}>{a.name} · {a.provider} · connection unverified</p>)}
-        <p>Drag to orbit, scroll to zoom, select a floor to inspect. This preview does not execute agent tasks.</p>
+        <p>Drag to orbit, scroll to zoom, select a floor or click equipment to inspect. This preview does not execute agent tasks.</p>
+        {equipment && <aside aria-live="polite" style={{padding:12,border:'1px solid #67e8f9',borderRadius:8}}><strong>{equipment.name}</strong><p>{equipment.floor}F · Visual equipment only / 僅視覺設備</p><button onClick={()=>setEquipment(null)}>Close</button></aside>}
       </section>
     </section>
   </main>;
