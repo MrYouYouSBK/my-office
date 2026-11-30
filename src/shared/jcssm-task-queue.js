@@ -12,6 +12,7 @@ export function createTaskQueue(){
    const t=tasks.get(id);if(!t||t.revision!==revision||!transitions[t.status].includes(next))return false;
    tasks.set(id,{...t,status:next,revision:revision+1});return true;
   },
+  allowed(id){const t=tasks.get(id);return t?[...transitions[t.status]]:[];},
   snapshot(){return [...tasks.values()].map(t=>({...t}));}
  };
 }
