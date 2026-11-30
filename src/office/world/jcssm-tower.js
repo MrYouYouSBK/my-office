@@ -41,14 +41,19 @@ export function mountTower(host, onSelect = (_n) => {}, onEquipment = (_item) =>
     return g;
   });
   const lift=box(1.7,2.3,1.7,0x789bb8,10,1.65,0,tower);
-  let targetY=1.65,disposed=false;
+  let targetY=1.65,disposed=false, selected=0;
+  const desiredTarget=new THREE.Vector3(),desiredCamera=new THREE.Vector3();
+  let moving=false;
+  function cancelMove(){moving=false;}
+  controls.addEventListener('start',cancelMove);
   function select(n){
     if(!Number.isInteger(n)||n<0||n>20)return;
-    groups.forEach(g=>{g.visible=!n||g.userData.floor<=n;});
+    selected=n;
+    groups.forEach(g=>{g.visible=!n||g.userData.floor===n;});
     targetY=n?(n-1)*3+1.65:1.65;
-    controls.target.y=n?(n-1)*3+1.5:29;
-    camera.position.set(n?30:75,controls.target.y+(n?19:36),n?35:90);
-    controls.update();onSelect(n);onEquipment(null);
+    desiredTarget.set(0,n?(n-1)*3+1.5:29,0);
+    desiredCamera.set(n?21:75,desiredTarget.y+(n?13:36),n?24:90);
+    moving=true;onSelect(n);onEquipment(null);
   }
   const ray=new THREE.Raycaster(), pointer=new THREE.Vector2();
   function click(e){
@@ -56,7 +61,7 @@ export function mountTower(host, onSelect = (_n) => {}, onEquipment = (_item) =>
     pointer.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
     ray.setFromCamera(pointer,camera);
     const hit=ray.intersectObjects([...picks,...equipment].filter(m=>m.parent.visible),false)[0];
-    if(hit){ const item=hit.object.userData.equipment; if(item){select(item.floor);onEquipment(item);}else select(hit.object.parent.userData.floor); }
+    if(hit){ const item=hit.object.userData.equipment; if(item){if(selected!==item.floor)select(item.floor);onEquipment(item);}else select(hit.object.parent.userData.floor); }
   }
   let down=null;
   function start(e){down=[e.clientX,e.clientY];}
@@ -65,8 +70,11 @@ export function mountTower(host, onSelect = (_n) => {}, onEquipment = (_item) =>
   renderer.domElement.addEventListener('pointerup',end);
   const resize=()=>{const w=Math.max(host.clientWidth,1),h=Math.max(host.clientHeight,1);renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};
   const observer=new ResizeObserver(resize);observer.observe(host);resize();
-  renderer.setAnimationLoop(()=>{if(disposed)return;lift.position.y+=(targetY-lift.position.y)*.08;controls.update();renderer.render(scene,camera);});
-  return {select,dispose(){disposed=true;renderer.setAnimationLoop(null);observer.disconnect();controls.dispose();
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.1;
+  const clock=new THREE.Clock();
+  renderer.setAnimationLoop(()=>{if(disposed)return;const alpha=1-Math.exp(-5*Math.min(clock.getDelta(),.1));lift.position.y+=(targetY-lift.position.y)*alpha;if(moving){camera.position.lerp(desiredCamera,alpha);controls.target.lerp(desiredTarget,alpha);if(camera.position.distanceTo(desiredCamera)<.03&&controls.target.distanceTo(desiredTarget)<.03){camera.position.copy(desiredCamera);controls.target.copy(desiredTarget);moving=false;}}controls.update();renderer.render(scene,camera);});
+  return {select,dispose(){disposed=true;renderer.setAnimationLoop(null);observer.disconnect();controls.removeEventListener('start',cancelMove);controls.dispose();
     renderer.domElement.removeEventListener('pointerdown',start);renderer.domElement.removeEventListener('pointerup',end);
     scene.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of [].concat(o.material))m.dispose();}});
     renderer.dispose();renderer.domElement.remove();}};
