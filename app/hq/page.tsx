@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FLOORS } from '@/shared/jcssm-directory.js';
 import { createAgentStore } from '@/shared/jcssm-agent-store.js';
+import { createTaskQueue } from '@/shared/jcssm-task-queue.js';
 
 export default function HQPage() {
   const host=useRef<HTMLDivElement>(null);
@@ -36,6 +37,21 @@ export default function HQPage() {
   const [store]=useState(()=>createAgentStore('simulation'));
   const [agents,setAgents]=useState(()=>store.snapshot());
   const [demoAgent,setDemoAgent]=useState('codex');
+  const [queue]=useState(()=>createTaskQueue());
+  const [tasks,setTasks]=useState(()=>queue.snapshot());
+  const [taskTitle,setTaskTitle]=useState('');
+  const [taskNotice,setTaskNotice]=useState('');
+  function addTask(){
+    const title=taskTitle.trim();
+    if(!title)return;
+    if(queue.enqueue({id:crypto.randomUUID(),agentId:demoAgent,title,mode:'simulation'})){
+      setTasks(queue.snapshot());setTaskTitle('');setTaskNotice('Simulation task queued');
+    }else setTaskNotice('Task rejected');
+  }
+  function moveTask(id:string,next:string,revision:number){
+    setTaskNotice(queue.transition(id,next,revision)?'Simulation state updated':'Transition rejected');
+    setTasks(queue.snapshot());
+  }
   function simulate(status:string,progress:number){
     if(store.apply({eventId:crypto.randomUUID(),agentId:demoAgent,source:'simulation',status,timestamp:new Date().toISOString(),progress}))setAgents(store.snapshot());
   }
@@ -75,6 +91,17 @@ export default function HQPage() {
         <h2>{current?current.floor+'F · '+current.name:'Tower overview'}</h2>
         {agents.filter(a=>!floor||a.floor===floor).map(a=><p key={a.id}>{a.name} · {a.provider} · {a.status} · {a.progress}% · simulation only</p>)}
         <fieldset style={{border:'1px solid #475569',padding:12}}><legend>UACE Simulation / 模擬測試</legend><label>Agent <select value={demoAgent} onChange={e=>setDemoAgent(e.target.value)}>{agents.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{[['thinking',10],['working',50],['approval',75],['completed',100],['error',0],['offline',0]].map(([s,p])=><button key={s} onClick={()=>simulate(String(s),Number(p))}>{s}</button>)}</div><p>Local state only. No provider requests, commands or approvals are sent.</p></fieldset>
+        <fieldset style={{border:'1px solid #475569',padding:12,marginTop:12}}>
+          <legend>Task Queue / 模擬任務佇列</legend>
+          <label>Task title <input value={taskTitle} maxLength={500} onChange={e=>setTaskTitle(e.target.value)} /></label>
+          <button disabled={!taskTitle.trim()} onClick={addTask}>Queue for {demoAgent}</button>
+          <p role="status">{taskNotice}</p>
+          {tasks.map(t=><article key={t.id} style={{borderTop:'1px solid #475569',padding:8}}>
+            <strong>{t.title}</strong><p>{t.agentId} · {t.status} · simulation only</p>
+            {queue.allowed(t.id).map(next=><button key={next} onClick={()=>moveTask(t.id,next,t.revision)}>{next}</button>)}
+          </article>)}
+          <p>No external execution or approval. Tasks are reset when the page reloads.</p>
+        </fieldset>
         <p>Drag to orbit, scroll to zoom, select a floor or click equipment to inspect. This preview does not execute agent tasks.</p>
         {equipment && <aside aria-live="polite" style={{padding:12,border:'1px solid #67e8f9',borderRadius:8}}><strong>{equipment.name}</strong><p>{equipment.floor}F · Visual equipment only / 僅視覺設備</p><button onClick={()=>setEquipment(null)}>Close</button></aside>}
       </section>
